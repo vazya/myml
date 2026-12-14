@@ -18,7 +18,7 @@ def softmax(scores):
     return softmax_scores
 
 
-if __name__ == "__main__":
+def softmax_test():
     function_under_test = softmax
 
     for shape in [(5,), (2, 5), (2, 3, 5), (1, 1, 1)]:
@@ -42,3 +42,35 @@ if __name__ == "__main__":
     assert function_under_test(scores).dtype == torch.float32, "float32 input should give float32 output"
 
     print("All tests passed!")
+
+
+def softmax_timeit():
+    import timeit
+
+    scores = torch.randn(8, 8, 256, 256)
+    expected = torch.softmax(scores, dim=-1)
+    result = softmax(scores)
+    assert torch.allclose(result, expected, atol=1e-4), "softmax gives wrong numbers, fix before timing"
+
+    on_cuda = scores.is_cuda
+
+    def run_softmax():
+        softmax(scores)
+        if on_cuda:
+            torch.cuda.synchronize()
+
+    def run_torch_softmax():
+        torch.softmax(scores, dim=-1)
+        if on_cuda:
+            torch.cuda.synchronize()
+
+    for name, function in [("myml  softmax", run_softmax), ("torch.softmax", run_torch_softmax)]:
+        timer = timeit.Timer(function)
+        loop_count, total_seconds = timer.autorange()
+        seconds_per_loop = total_seconds / loop_count
+        print(f"{name}: {seconds_per_loop * 1e3:.3f} ms per loop ({loop_count} loops)")
+
+
+if __name__ == "__main__":
+    softmax_test()
+    softmax_timeit()
