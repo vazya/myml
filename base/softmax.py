@@ -19,8 +19,6 @@ def softmax(scores):
 
 
 def softmax_test():
-    function_under_test = softmax
-
     for shape in [(5,), (2, 5), (2, 3, 5), (1, 1, 1)]:
         for scale in [1.0, 100.0, 1000.0]:
             test_case = dict(shape=shape, scale=scale)
@@ -30,7 +28,7 @@ def softmax_test():
             scores_before = scores.clone()
             expected = torch.softmax(scores, dim=-1)
 
-            result = function_under_test(scores)
+            result = softmax(scores)
 
             assert result.shape == expected.shape, (test_case, result.shape, expected.shape)
             assert not torch.isnan(result).any(), (test_case, "result contains NaN")
@@ -39,7 +37,7 @@ def softmax_test():
             print("... Ok, passed!")
 
     scores = torch.randn(2, 3, 5, dtype=torch.float32)
-    assert function_under_test(scores).dtype == torch.float32, "float32 input should give float32 output"
+    assert softmax(scores).dtype == torch.float32, "float32 input should give float32 output"
 
     print("All tests passed!")
 
