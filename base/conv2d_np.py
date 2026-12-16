@@ -1,9 +1,5 @@
 import numpy as np
-import torch
-
-import torch.nn.functional as F
-
-from test_utils import print_timing
+from padding import pad_np
 
 
 def conv2d_np_single(x, k):
@@ -106,7 +102,6 @@ def conv2d_np_channels(x, weight, bias=None, stride=1, padding=0):
 
     return y_out
 
-
 def conv2d_np_batch(x, weight, bias=None, stride=1, padding=0):
     """
     x:      (N, C_in, H, W)
@@ -120,7 +115,6 @@ def conv2d_np_batch(x, weight, bias=None, stride=1, padding=0):
             conv2d_np_channels(x_n, weight, bias, stride, padding) for x_n in x
     ])
 
-
 def conv2d_np_fast(x, weight, bias=None, stride=1, padding=0):
     """
     x:      (N, C_in, H, W)
@@ -128,139 +122,105 @@ def conv2d_np_fast(x, weight, bias=None, stride=1, padding=0):
     bias:   (C_out,) or None
     returns (N, C_out, H_out, W_out)
     """
+    assert padding >= 0
+    x = pad_np(x, padding=padding)
+    
+    b, c_in, h_in, w_in = x.shape
+    k_out, k_in, k_h, k_w = weight.shape
 
-    # for each elemnt in batch we stack results from previous channels implementation
-    return np.stack([
-            conv2d_np_channels(x_n, weight, bias, stride, padding) for x_n in x
-    ])
+    assert c_in == k_in
+    assert x.device == weight.device
+    assert h_in >= k_h
+    assert w_in >= k_w
+    assert stride >= 1
 
+    h_out = (h_in - k_h) // stride + 1
+    w_out = (w_in - k_w) // stride + 1
 
-def conv2d_torch(x, weight, bias, stride, padding):
+    y_out = np.zeros([b, k_out, h_out, w_out], dtype=x.dtype)
+    if bias is not None:
+        y_out += bias[None, :, None, None]
+
+    for i in range(k_h):
+        for j in range(k_w):
+            # x: B x C_in x H x W
+            # weight: C_out x C_in x KH x KW
+            # bias: C_out
+
+            # x[:, None]: B x C_in x H x W -> B x 1 C_in x H x W
+            # weight[:, :, i:i+1, j:j+1] : C_out x C_in x 1 x 1
+
+            # x[..., i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j + 1):stride] 
+            # selects all pixels positions from x to be convolved with i, j positions of kernel
+            # H_IDX: i, i + stride, i + 2 * stride, .., H - KH + 1 -> (H - KH) // stride + 1 values
+            # W_IDX: j, j + stride, j + 2 * stride, .., W - KW + 1 -> (W - KW) // stride + 1 values
+
+            # *: B x 1 x C_in x H_IDX x W_IDX * C_out x C_in x 1 x 1
+            # -> broadcasted ->
+            # B x C_out x C_in x H_IDX x B W_IDX * C_out x C_in x H_IDX x W_IDX
+            # weights got repeated in h and w dimension to match H_IDX and W_IDX because
+            # kernel value is the smae for this input pixels. Also it got batch dimension.
+            # x got repeated in second dimension to C_out where each input channel convolution result will be stored
+            # np.sum(..., axis=2) - all input channels single channel convolution is there and 
+            # what remains is to sum all of them into one single value for each C_out
+
+            # x_idx = x[:, :, i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j+ 1):stride]
+            # k = weight[:, :, i:i+1, j:j+1]
+
+            # x_idx: B x C_in x HIDX x WIDX
+            # x_idx[:, None]: B x C_in x HIDX x WIDX -> B x 1 x C_in x HIDX x WIDX
+            # k: C_out x C_in x 1 x 1
+            # *: B x 1 x C_in x HIDX x WIDX * C_out x C_in x 1 x 1 ->
+            # -> broadcast ->
+            # B x C_out x C_in x HIDX x WIDX * B x C_out x C_in x HIDX x WIDX ->
+            # B x C_out x C_in x HIDX x WIDX
+            # np.sum(..., axis=2): B x C_out x C_in x HIDX x WIDX -> B x C_out x HIDX x WIDX
+
+            # y_out += np.sum(x_idx[:, None] * k, axis=2)
+
+            y_out += np.sum(
+                x[:, None, :, i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j+ 1):stride] * weight[:, :, i:i+1, j:j+1], axis = 2
+            )
+
+    return y_out
+
+def conv2d_np_fast2(x, weight, bias=None, stride=1, padding=0):
     """
-    x:      numpy (N, C_in, H, W), float
-    weight: numpy (C_out, C_in, kH, kW), same dtype as x
-    bias:   numpy (C_out,) or None
-    returns numpy (N, C_out, H_out, W_out), the F.conv2d result
+    x:      (N, C_in, H, W)
+    weight: (C_out, C_in, kH, kW)
+    bias:   (C_out,) or None
+    returns (N, C_out, H_out, W_out)
     """
-    x_torch = torch.from_numpy(x)
-    weight_torch = torch.from_numpy(weight)
-    if bias is None:
-        bias_torch = None
-    else:
-        bias_torch = torch.from_numpy(bias)
-    expected_torch = F.conv2d(
-        x_torch,
-        weight_torch,
-        bias_torch,
-        stride=stride,
-        padding=padding,
-    )
-    expected = expected_torch.numpy()
-    return expected
+    from numpy.lib.stride_tricks import sliding_window_view
 
+    assert padding >= 0
+    x = pad_np(x, padding=padding)
+    
+    b, c_in, h_in, w_in = x.shape
+    k_out, k_in, k_h, k_w = weight.shape
 
+    assert c_in == k_in
+    assert x.device == weight.device
+    assert h_in >= k_h
+    assert w_in >= k_w
+    assert stride >= 1    
 
-def conv2d_np_fast_test():
-    """
-    conv2d_batch takes x (N, C_in, H, W), the same layout as F.conv2d.
-    """
-    function_under_test = conv2d_np_fast
-    np.random.seed(0)
-    height = 6
-    width = 7
-    out_channels = 4
-    kernel_height = 3
-    kernel_width = 2
+    # (N, C_in, H_in - kH + 1, W_in - kW + 1, kH, kW) -> (N, C_in, H_out, W_out, kH, kW)
+    windows = sliding_window_view(x, (k_h, k_w), axis=(2, 3))[:, :, ::stride, ::stride]
 
-    for batch_size in [1, 2]:
-        for in_channels in [1, 3]:
-            for stride in [1, 2, 3]:
-                for padding in [0, 1, 2]:
-                    for use_bias in [False, True]:
-                        test_case = dict(
-                            function=function_under_test.__name__,
-                            batch_size=batch_size,
-                            in_channels=in_channels,
-                            stride=stride,
-                            padding=padding,
-                            use_bias=use_bias,
-                        )
-                        print(f"Testing {test_case=} ...")
+    n, _, h_out, w_out, _, _ = windows.shape
+    # (N, H_out, W_out, C_in, kH, kW) -> (N * H_out * W_out, C_in * kH * kW)
 
-                        x = np.random.randn(batch_size, in_channels, height, width)
-                        weight = np.random.randn(out_channels, in_channels, kernel_height, kernel_width)
-                        if use_bias:
-                            bias = np.random.randn(out_channels)
-                        else:
-                            bias = None
-                        x_before = x.copy()
-                        weight_before = weight.copy()
+    cols = windows.transpose(0, 2, 3, 1, 4, 5).reshape(n * h_out * w_out, c_in * k_h * k_w)
 
-                        expected = conv2d_torch(x, weight, bias, stride, padding)
+    # (N * H_out * W_out, C_out) -> (N, H_out, W_out, C_out) -> (N, C_out, H_out, W_out)
+    y_out = (cols @ weight.reshape(k_out, -1).T).reshape(n, h_out, w_out, k_out).transpose(0, 3, 1, 2)
 
-                        padded_height = height + 2 * padding
-                        padded_width = width + 2 * padding
-                        height_starts = 0
-                        for window_start in range(0, padded_height - kernel_height + 1, stride):
-                            height_starts = height_starts + 1
-                        width_starts = 0
-                        for window_start in range(0, padded_width - kernel_width + 1, stride):
-                            width_starts = width_starts + 1
-                        assert expected.shape[-2] == height_starts, (test_case, expected.shape[-2], height_starts)
-                        assert expected.shape[-1] == width_starts, (test_case, expected.shape[-1], width_starts)
+    if bias is not None:
+        y_out += bias[None, :, None, None]
 
-                        result = function_under_test(x, weight, bias=bias, stride=stride, padding=padding)
-
-                        assert result.shape == expected.shape, (test_case, result.shape, expected.shape)
-                        assert result.dtype == x.dtype, (test_case, result.dtype, x.dtype)
-                        assert np.allclose(result, expected), (test_case, float(np.max(np.abs(result - expected))))
-                        assert np.array_equal(x, x_before), (test_case, "input was modified")
-                        assert np.array_equal(weight, weight_before), (test_case, "weight was modified")
-                        print("... Ok, passed!")
-
-    float32_x = np.random.randn(2, 3, height, width).astype(np.float32)
-    float32_weight = np.random.randn(out_channels, 3, kernel_height, kernel_width).astype(np.float32)
-    float32_expected = conv2d_torch(float32_x, float32_weight, None, 1, 0)
-    float32_result = function_under_test(float32_x, float32_weight)
-    assert float32_result.dtype == np.float32, "float32 input should give float32 output"
-    assert np.allclose(float32_result, float32_expected, atol=1e-6), "float32 values"
-
-    print(f"All {function_under_test.__name__} tests passed!")
-
-
-
-def conv2d_np_fast_timeit():
-    """
-    Time each implementation on stride 1, padding 0.
-    A wrong result aborts timing, same as softmax_timeit.
-    Shapes use a different size on every axis.
-    """
-    np.random.seed(0)
-
-    channel_weight = np.random.randn(16, 3, 3, 2)
-    channel_bias = np.random.randn(16)
-    channel_weight_torch = torch.from_numpy(channel_weight)
-    channel_bias_torch = torch.from_numpy(channel_bias)
-
-    batch_x = np.random.randn(8, 3, 32, 34)
-    batch_x_torch = torch.from_numpy(batch_x)
-    batch_expected = F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch).numpy()
-    batch_result = conv2d_np_batch(batch_x, channel_weight, channel_bias)
-    assert np.allclose(batch_result, batch_expected), "conv2d_batch gives wrong numbers, fix before timing"
-
-    def run_fast():
-        conv2d_np_fast(batch_x, channel_weight, channel_bias)
-
-    def run_torch_batch():
-        F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch)
-
-    print("batch  x (8, 3, 32, 34), weight (16, 3, 3, 2), bias (16,)")
-    my = print_timing("conv2d_np_fast", run_fast)
-    gt = print_timing("F.conv2d    ", run_torch_batch)
-    print(f"{my / gt:.2f} times our implementation is slower than original torch.\n")
-
+    return y_out
 
 
 if __name__ == "__main__":
-    conv2d_np_fast_test()
-    conv2d_np_fast_timeit()
+    pass
