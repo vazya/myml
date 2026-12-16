@@ -334,14 +334,14 @@ def conv2d_np_channels_timeit():
     channels_result = conv2d_np_channels(channel_x, channel_weight, channel_bias)
     assert np.allclose(channels_result, channel_expected), "conv2d_channels_full gives wrong numbers, fix before timing"
 
-    def run_conv2d_np_channels():
+    def run_channels():
         conv2d_np_channels(channel_x, channel_weight, channel_bias)
 
     def run_torch_channels():
         F.conv2d(channel_x_torch, channel_weight_torch, channel_bias_torch)
 
     print("\nchannels  x (3, 32, 34), weight (16, 3, 3, 2), bias (16,)")
-    my = print_timing("conv2d_channels_full         ", run_conv2d_np_channels)
+    my = print_timing("conv2d_channels_full         ", run_channels)
     gt = print_timing("F.conv2d                     ", run_torch_channels)
     print(f"{my / gt:.2f} times our implementation is slower than original torch.\n")
 
@@ -372,7 +372,7 @@ def conv2d_np_batch_timeit():
         F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch)
 
     print("batch  x (8, 3, 32, 34), weight (16, 3, 3, 2), bias (16,)")
-    my = print_timing("conv2d_batch", run_batch)
+    my = print_timing("conv2d_np_batch", run_batch)
     gt = print_timing("F.conv2d    ", run_torch_batch)
     print(f"{my / gt:.2f} times our implementation is slower than original torch.\n")
 

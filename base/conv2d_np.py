@@ -38,7 +38,6 @@ def conv2d_np_single(x, k):
             y[row, col] = v
     return y
 
-
 def conv2d_np_channels(x, weight, bias=None, stride=1, padding=0):
     """
     x:      (C_in, H, W)
@@ -108,16 +107,21 @@ def conv2d_np_channels(x, weight, bias=None, stride=1, padding=0):
     return y_out
 
 
-
-
-
-
-
-
-
-
-
 def conv2d_np_batch(x, weight, bias=None, stride=1, padding=0):
+    """
+    x:      (N, C_in, H, W)
+    weight: (C_out, C_in, kH, kW)
+    bias:   (C_out,) or None
+    returns (N, C_out, H_out, W_out)
+    """
+
+    # for each elemnt in batch we stack results from previous channels implementation
+    return np.stack([
+            conv2d_np_channels(x_n, weight, bias, stride, padding) for x_n in x
+    ])
+
+
+def conv2d_np_fast(x, weight, bias=None, stride=1, padding=0):
     """
     x:      (N, C_in, H, W)
     weight: (C_out, C_in, kH, kW)
@@ -156,11 +160,11 @@ def conv2d_torch(x, weight, bias, stride, padding):
 
 
 
-def conv2d_np_batch_test():
+def conv2d_np_fast_test():
     """
     conv2d_batch takes x (N, C_in, H, W), the same layout as F.conv2d.
     """
-    function_under_test = conv2d_np_batch
+    function_under_test = conv2d_np_fast
     np.random.seed(0)
     height = 6
     width = 7
@@ -224,24 +228,8 @@ def conv2d_np_batch_test():
     print(f"All {function_under_test.__name__} tests passed!")
 
 
-def conv2d_test():
-    conv2d_np_base_test()
-    # conv2d_channels_test()
-    # conv2d_batch_test()
-    print("All tests passed!")
 
-
-def conv2d_print_timing(name, function):
-    """Print milliseconds per call. function takes no arguments."""
-    import timeit
-
-    timer = timeit.Timer(function)
-    loop_count, total_seconds = timer.autorange()
-    seconds_per_loop = total_seconds / loop_count
-    print(f"{name}: {seconds_per_loop * 1e3:.3f} ms per loop ({loop_count} loops)")
-
-
-def conv2d_np_batch_timeit():
+def conv2d_np_fast_timeit():
     """
     Time each implementation on stride 1, padding 0.
     A wrong result aborts timing, same as softmax_timeit.
@@ -260,25 +248,19 @@ def conv2d_np_batch_timeit():
     batch_result = conv2d_np_batch(batch_x, channel_weight, channel_bias)
     assert np.allclose(batch_result, batch_expected), "conv2d_batch gives wrong numbers, fix before timing"
 
-    def run_batch():
-        conv2d_np_batch(batch_x, channel_weight, channel_bias)
+    def run_fast():
+        conv2d_np_fast(batch_x, channel_weight, channel_bias)
 
     def run_torch_batch():
         F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch)
 
     print("batch  x (8, 3, 32, 34), weight (16, 3, 3, 2), bias (16,)")
-    my = print_timing("conv2d_batch", run_batch)
+    my = print_timing("conv2d_np_fast", run_fast)
     gt = print_timing("F.conv2d    ", run_torch_batch)
     print(f"{my / gt:.2f} times our implementation is slower than original torch.\n")
 
 
 
 if __name__ == "__main__":
-    # conv2d_np_base_test()
-    # conv2d_np_base_timeit()
-
-    # conv2d_np_channels_test()
-    # conv2d_np_channels_timeit()
-
-    conv2d_np_batch_test()
-    conv2d_np_batch_timeit()
+    conv2d_np_fast_test()
+    conv2d_np_fast_timeit()
