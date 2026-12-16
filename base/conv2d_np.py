@@ -152,8 +152,8 @@ def conv2d_np_fast(x, weight, bias=None, stride=1, padding=0):
 
             # x[..., i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j + 1):stride] 
             # selects all pixels positions from x to be convolved with i, j positions of kernel
-            # H_IDX: i, i + stride, i + 2 * stride, .., H - KH + 1 -> (H - KH) // stride + 1 values
-            # W_IDX: j, j + stride, j + 2 * stride, .., W - KW + 1 -> (W - KW) // stride + 1 values
+            # H_IDX: i, i + stride, i + 2 * stride, .., H - KH + i + 1 -> (H - KH) // stride + 1 values
+            # W_IDX: j, j + stride, j + 2 * stride, .., W - KW + j + 1 -> (W - KW) // stride + 1 values
 
             # *: B x 1 x C_in x H_IDX x W_IDX * C_out x C_in x 1 x 1
             # -> broadcasted ->
