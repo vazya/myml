@@ -220,7 +220,3 @@ def conv2d_np_fast2(x, weight, bias=None, stride=1, padding=0):
         y_out += bias[None, :, None, None]
 
     return y_out
-
-
-if __name__ == "__main__":
-    pass

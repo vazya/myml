@@ -1,39 +1,17 @@
-from ast import Gt
 import numpy as np
 import torch
 
 import torch.nn.functional as F
 
 from test_utils import print_timing
+from test_utils import conv2d_torch
+
 from conv2d_np import conv2d_np_single
 from conv2d_np import conv2d_np_channels
 from conv2d_np import conv2d_np_batch
 from conv2d_np import conv2d_np_fast
 from conv2d_np import conv2d_np_fast2
 
-
-def conv2d_torch(x, weight, bias, stride, padding):
-    """
-    x:      numpy (N, C_in, H, W), float
-    weight: numpy (C_out, C_in, kH, kW), same dtype as x
-    bias:   numpy (C_out,) or None
-    returns numpy (N, C_out, H_out, W_out), the F.conv2d result
-    """
-    x_torch = torch.from_numpy(x)
-    weight_torch = torch.from_numpy(weight)
-    if bias is None:
-        bias_torch = None
-    else:
-        bias_torch = torch.from_numpy(bias)
-    expected_torch = F.conv2d(
-        x_torch,
-        weight_torch,
-        bias_torch,
-        stride=stride,
-        padding=padding,
-    )
-    expected = expected_torch.numpy()
-    return expected
 
 def conv2d_np_single_test():
     """
@@ -526,7 +504,7 @@ def conv2d_np_fast_timeit():
     batch_x = np.random.randn(8, 3, 32, 34)
     batch_x_torch = torch.from_numpy(batch_x)
     batch_expected = F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch).numpy()
-    batch_result = conv2d_np_batch(batch_x, channel_weight, channel_bias)
+    batch_result = conv2d_np_fast(batch_x, channel_weight, channel_bias)
     assert np.allclose(batch_result, batch_expected), "conv2d_batch gives wrong numbers, fix before timing"
 
     def run_fast():
@@ -556,7 +534,7 @@ def conv2d_np_fast2_timeit():
     batch_x = np.random.randn(8, 3, 32, 34)
     batch_x_torch = torch.from_numpy(batch_x)
     batch_expected = F.conv2d(batch_x_torch, channel_weight_torch, channel_bias_torch).numpy()
-    batch_result = conv2d_np_batch(batch_x, channel_weight, channel_bias)
+    batch_result = conv2d_np_fast2(batch_x, channel_weight, channel_bias)
     assert np.allclose(batch_result, batch_expected), "conv2d_batch gives wrong numbers, fix before timing"
 
     def run_fast2():
