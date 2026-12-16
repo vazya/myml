@@ -21,11 +21,12 @@ def conv2d(x, weight, bias=None, stride=1, padding=0):
     if bias is not None:
         y_out += bias[None, :, None, None]
 
+
     for i in range(k_h):
         for j in range(k_w):
-            # y_out += torch.sum(x[:, None, :, i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j + 1):stride] * weight[:, :, i:i+1, j:j+1],
-            #             dim=2
-            #         )
+            y_out += torch.sum(x[:, None, :, i:(h_in - k_h + i + 1):stride, j:(w_in - k_w + j + 1):stride] * weight[:, :, i:i+1, j:j+1],
+                        dim=2
+                    )
             # or different indexing ensuring exact h_out and w_out values in output
-            y_out += torch.sum(x[:, None, :, i:i + stride * h_out:stride, j:j + stride * w_out:stride] * weight[:, :, i:i+1, j:j+1], dim=2)
+            # y_out += torch.sum(x[:, None, :, i:i + stride * h_out:stride, j:j + stride * w_out:stride] * weight[:, :, i:i+1, j:j+1], dim=2)
     return y_out
